@@ -1,0 +1,486 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, matches document ID and request.auth.uid)
+//   - fullName: string (required, 2-80 chars)
+//   - email: string (required, matches request.auth.token.email)
+//   - role: string (required, 'SITE_ENGINEER')
+//
+// Collection: projects
+// Document ID: {p} (new Android projects require lowercase UUID v4; legacy IDs remain readable/editable)
+// Fields:
+//   - projectName: string (1-200 chars)
+//   - status: string ('ACTIVE', etc.)
+//   - memberUids: list of strings (UIDs of project members)
+//
+// Subcollection: projects/{p}/members
+// Document ID: {uid} (Member UID)
+// Fields:
+//   - fullName: string (0-80 chars)
+//   - active: bool (required, active status)
+//   - role: string (required, 'SITE_ENGINEER' | 'SITE_SUPERVISOR' | 'HEAD_OFFICE_MANAGER')
+//
+// Collection: defects
+// Document ID: {id} (UUID v4 format: 8-4-4-4-12 hex characters)
+// Fields:
+//   - defectId: string (required, matches document id)
+//   - ownerUserId: string (required, 1-128 chars, matches creator auth.uid)
+//   - ownerName: string (required, 0-80 chars)
+//   - projectId: string (required, 1-100 chars)
+//   - projectName: string (required, 1-200 chars)
+//   - title: string (required, 5-100 chars)
+//   - description: string (required, 15-2000 chars)
+//   - category: enum string (STRUCTURAL, CONCRETE_CRACK, PLUMBING, ELECTRICAL, etc.)
+//   - priority: enum string ('LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL')
+//   - building: string (required, 1-50 chars)
+//   - floor: string (required, 1-30 chars)
+//   - room: string (required, 1-50 chars)
+//   - latitude: number (-90 to 90)
+//   - longitude: number (-180 to 180)
+//   - imagePath: string (required, 1-500 chars, storage path matching beforePath)
+//   - repairImagePath: string (0-500 chars, empty initially, set on READY_FOR_INSPECTION)
+//   - status: enum string ('PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'READY_FOR_INSPECTION' | 'RESOLVED' | 'REJECTED')
+//   - assignedTo: string (0-128 chars, empty initially, assigned to member)
+//   - assignedToName: string (0-80 chars, empty initially)
+//   - deadline: int (>= 0, epoch ms, future timestamp on assignment)
+//   - managerNote: string (0-1000 chars, empty initially, 5-1000 on assignment)
+//   - createdAt: timestamp (required, request.time on create)
+//   - updatedAt: timestamp (required, request.time on update)
+//   - isDeleted: bool (required, false initially, soft-delete tombstone)
+//   - lastMutation: string (required, 1-250 chars, mutation ID matching history doc)
+//
+// Subcollection: defects/{id}/history
+// Document ID: {event} (matches defect.lastMutation)
+// Fields:
+//   - previousStatus: string (empty for creation, previous status string)
+//   - newStatus: string (new status string matching defect.status)
+//   - updatedBy: string (matches request.auth.uid)
+//   - updatedByName: string (0-80 chars)
+//   - updatedAt: timestamp (matches request.time)
+//   - comment: string (5-1000 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signed() {
+      return request.auth != null;
+    }
+
+    function projectPath(p) {
+      return /databases/$(database)/documents/projects/$(p);
+    }
+
+    function memberPath(p, uid) {
+      return /databases/$(database)/documents/projects/$(p)/members/$(uid);
+    }
+
+    function member(p) {
+      return signed()
+        && exists(projectPath(p))
+        && request.auth.uid in get(projectPath(p)).data.memberUids;
+    }
+
+    function validRoleMember(m, r) {
+      return m.role == r && m.active == true;
+    }
+
+    function role(p, r) {
+      return request.auth.token.get('role', 'SITE_ENGINEER') == r
+        && exists(memberPath(p, request.auth.uid))
+        && validRoleMember(get(memberPath(p, request.auth.uid)).data, r);
+    }
+
+    function manager(p) {
+      return role(p, 'HEAD_OFFICE_MANAGER');
+    }
+
+    function supervisor(p) {
+      return role(p, 'SITE_SUPERVISOR');
+    }
+
+    function repairer(d) {
+      return d.assignedTo == request.auth.uid;
+    }
+
+    function text(v, minimum, maximum) {
+      return v is string && v.size() >= minimum && v.size() <= maximum;
+    }
+
+    function checkMember(mData, name) {
+      return mData.active == true && mData.fullName == name && mData.role in ['SITE_ENGINEER','SITE_SUPERVISOR'];
+    }
+
+    function validAssignee(p, uid, name) {
+      return uid in get(projectPath(p)).data.memberUids
+        && exists(memberPath(p, uid))
+        && checkMember(get(memberPath(p, uid)).data, name);
+    }
+
+    function valid(d, id) {
+      return d.keys().hasAll(['defectId','ownerUserId','ownerName','projectId','projectName','title','description','category','priority','building','floor','room','latitude','longitude','imagePath','repairImagePath','status','assignedTo','assignedToName','deadline','managerNote','createdAt','updatedAt','isDeleted','lastMutation'])
+        && d.keys().hasOnly([
+          'defectId', 'ownerUserId', 'ownerName', 'projectId', 'projectName',
+          'title', 'description', 'category', 'priority', 'building',
+          'floor', 'room', 'latitude', 'longitude', 'imagePath',
+          'repairImagePath', 'status', 'assignedTo', 'assignedToName',
+          'deadline', 'managerNote', 'createdAt', 'updatedAt',
+          'isDeleted', 'lastMutation', 'assignedAt', 'repairDescription', 'repairSubmittedAt', 'repairSubmittedBy', 'verifiedBy', 'verifiedAt', 'lastInspectionNote', 'repairEvidencePaths'
+        ])
+        && d.defectId == id
+        && text(d.projectId, 1, 100)
+        && text(d.ownerUserId, 1, 128)
+        && text(d.ownerName, 0, 80)
+        && text(d.projectName, 1, 200)
+        && text(d.title, 5, 100)
+        && text(d.description, 15, 2000)
+        && text(d.building, 1, 50)
+        && text(d.floor, 1, 30)
+        && text(d.room, 1, 50)
+        && d.category in [
+          'STRUCTURAL', 'CONCRETE_CRACK', 'PLUMBING', 'ELECTRICAL',
+          'PAINTING', 'PLASTERING', 'WATERPROOFING', 'FLOORING_TILING',
+          'DOORS_WINDOWS', 'SAFETY_HAZARD', 'INCOMPLETE_WORK', 'OTHER'
+        ]
+        && d.priority in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
+        && d.status in [
+          'PENDING', 'ASSIGNED', 'IN_PROGRESS',
+          'READY_FOR_INSPECTION', 'RESOLVED', 'REJECTED'
+        ]
+        && d.latitude is number && d.latitude >= -90 && d.latitude <= 90
+        && d.longitude is number && d.longitude >= -180 && d.longitude <= 180
+        && text(d.imagePath, 1, 500)
+        && text(d.repairImagePath, 0, 500)
+        && text(d.assignedTo, 0, 128)
+        && text(d.assignedToName, 0, 80)
+        && d.deadline is int && d.deadline >= 0
+        && text(d.managerNote, 0, 1000)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && d.isDeleted is bool
+        && text(d.lastMutation, 1, 250);
+    }
+
+    function validOwnerUpdate(d, prev) {
+      return text(d.title, 5, 100)
+        && text(d.description, 15, 2000)
+        && text(d.building, 1, 50)
+        && text(d.floor, 1, 30)
+        && text(d.room, 1, 50)
+        && d.category in [
+          'STRUCTURAL', 'CONCRETE_CRACK', 'PLUMBING', 'ELECTRICAL',
+          'PAINTING', 'PLASTERING', 'WATERPROOFING', 'FLOORING_TILING',
+          'DOORS_WINDOWS', 'SAFETY_HAZARD', 'INCOMPLETE_WORK', 'OTHER'
+        ]
+        && d.priority in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
+        && d.latitude is number && d.latitude >= -90 && d.latitude <= 90
+        && d.longitude is number && d.longitude >= -180 && d.longitude <= 180
+        && text(d.imagePath, 1, 500)
+        && d.isDeleted is bool
+        && (!prev.isDeleted || d.isDeleted)
+        && (d.imagePath == prev.imagePath || beforePath(d));
+    }
+
+    function beforePath(d) {
+      return d.imagePath.matches(
+        'projects/' + d.projectId + '/defects/' + d.defectId + '/'
+        + request.auth.uid + '/before_[a-zA-Z0-9_-]+[.]jpg'
+      );
+    }
+
+    function afterPath(d) {
+      return d.repairImagePath.matches(
+        'projects/' + d.projectId + '/defects/' + d.defectId + '/'
+        + request.auth.uid + '/after_[a-zA-Z0-9_-]+[.]jpg'
+      );
+    }
+
+    function historyPath(id, event) {
+      return /databases/$(database)/documents/defects/$(id)/history/$(event);
+    }
+
+    function validHistoryEntry(h, previous, d) {
+      return h.previousStatus == previous
+        && h.newStatus == d.status
+        && h.updatedBy == request.auth.uid
+        && h.updatedAt == request.time;
+    }
+
+    function historyWritten(id, previous, d) {
+      return validHistoryEntry(getAfter(historyPath(id, d.lastMutation)).data, previous, d);
+    }
+
+    function globalManager() { return signed() && request.auth.token.get('role','SITE_ENGINEER') == 'HEAD_OFFICE_MANAGER'; }
+    function generatedId(id) {
+      // UUID.randomUUID().toString() is the Android creation contract (lowercase UUID v4).
+      return id is string && id.matches('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}');
+    }
+    function validInitialManager(p, uid) {
+      let m = getAfter(memberPath(p,uid)).data;
+      return m.keys().hasAll(['fullName','role','active','assignedAt','updatedAt'])
+        && m.keys().hasOnly(['fullName','role','active','assignedAt','updatedAt'])
+        && text(m.fullName,0,80) && m.role == 'HEAD_OFFICE_MANAGER' && m.active == true
+        && m.assignedAt == request.time && m.updatedAt == request.time;
+    }
+    function validNewProject(p,d) {
+      return generatedId(p) && generatedId(d.lastMutation)
+        && d.keys().hasAll(['projectName','projectDescription','siteAddress','buildings','latitude','longitude','startDate','expectedCompletionDate','status','memberUids','createdBy','createdAt','updatedAt','lastMutation','membershipTarget','membershipAction'])
+        && validProject(d) && d.createdBy == request.auth.uid && d.createdAt == request.time
+        && d.memberUids == [request.auth.uid] && d.membershipTarget == '' && d.membershipAction == 'NONE';
+    }
+    function directoryPath(uid) { return /databases/$(database)/documents/staffDirectory/$(uid); }
+    function registeredStaff(uid, d) {
+      let staff = get(directoryPath(uid)).data;
+      return staff.active && staff.uid == uid && staff.role in ['SITE_ENGINEER','SITE_SUPERVISOR'] && staff.role == d.role && staff.fullName == d.fullName;
+    }
+    function validProject(d) {
+      return d.keys().hasOnly(['projectName','projectDescription','siteAddress','buildings','latitude','longitude','startDate','expectedCompletionDate','status','memberUids','createdBy','createdAt','updatedAt','lastMutation','membershipTarget','membershipAction'])
+        && text(d.projectName,3,200) && text(d.projectDescription,10,2000) && text(d.siteAddress,3,300) && text(d.buildings,1,300)
+        && d.latitude is number && d.latitude >= -90 && d.latitude <= 90 && d.longitude is number && d.longitude >= -180 && d.longitude <= 180
+        && d.startDate is int && d.startDate > 0 && d.expectedCompletionDate is int && d.expectedCompletionDate >= d.startDate
+        && d.status in ['ACTIVE','ON_HOLD','COMPLETED','ARCHIVED'] && d.memberUids is list && d.memberUids.size() <= 100
+        && d.updatedAt == request.time && text(d.lastMutation,1,250);
+    }
+    function projectAudit(p,d,type,target) {
+      let a = getAfter(/databases/$(database)/documents/projects/$(p)/activity/$(d.lastMutation)).data;
+      return a.actorUid == request.auth.uid && a.type == type && a.subjectUid == target && a.updatedAt == request.time;
+    }
+    function teamUpdate(p,d,old) {
+      let target = d.membershipTarget;
+      let m = getAfter(memberPath(p,target)).data;
+      return text(target,1,128) && target != request.auth.uid && d.membershipAction in ['ADD','REMOVE']
+        && d.diff(old).affectedKeys().hasOnly(['memberUids','membershipTarget','membershipAction','lastMutation','updatedAt'])
+        && m.role in ['SITE_ENGINEER','SITE_SUPERVISOR'] && m.updatedAt == request.time
+        && ((d.membershipAction == 'ADD' && m.active && registeredStaff(target,m)
+          && d.memberUids.toSet() == old.memberUids.toSet().union([target].toSet()) && projectAudit(p,d,'ADD_MEMBER',target))
+        || (d.membershipAction == 'REMOVE' && !m.active && d.memberUids.toSet() == old.memberUids.toSet().difference([target].toSet()) && projectAudit(p,d,'REMOVE_MEMBER',target)));
+    }
+    match /staffDirectory/{uid} {
+      allow get: if globalManager();
+      allow list: if globalManager() && request.query.limit <= 10;
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if signed() && request.auth.uid == uid;
+
+      allow create, update: if signed()
+        && request.auth.uid == uid
+        && request.resource.data.keys().size() == 4
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'role'
+        ])
+        && request.resource.data.uid == uid
+        && text(request.resource.data.fullName, 2, 80)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'SITE_ENGINEER';
+
+      allow delete: if false;
+    }
+
+    match /projects/{p} {
+      allow get: if signed() && ((!exists(projectPath(p)) && globalManager()) || request.auth.uid in resource.data.memberUids);
+      allow list: if signed() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if globalManager() && validNewProject(p,request.resource.data)
+        && validInitialManager(p,request.auth.uid)
+        && projectAudit(p,request.resource.data,'CREATE','');
+      allow update: if member(p) && manager(p) && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastMutation != resource.data.get('lastMutation','')
+        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['projectName','projectDescription','siteAddress','buildings','latitude','longitude','startDate','expectedCompletionDate','status','lastMutation','updatedAt','membershipTarget','membershipAction'])
+          && request.resource.data.membershipAction == 'NONE' && request.resource.data.membershipTarget == ''
+          && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','lastMutation','updatedAt','membershipTarget','membershipAction']) && request.resource.data.status == 'ARCHIVED') || validProject(request.resource.data))
+          && projectAudit(p,request.resource.data,'UPDATE',''))
+        || teamUpdate(p,request.resource.data,resource.data));
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if member(p);
+        allow create, update: if signed() && request.resource.data.keys().hasOnly(['fullName','role','active','assignedAt','updatedAt'])
+          && text(request.resource.data.fullName,0,80) && request.resource.data.active is bool && request.resource.data.assignedAt is timestamp && request.resource.data.updatedAt == request.time
+          && ((!exists(projectPath(p)) && globalManager() && uid == request.auth.uid && request.resource.data.role == 'HEAD_OFFICE_MANAGER' && request.resource.data.active
+            && request.resource.data.assignedAt == request.time
+            && validNewProject(p,getAfter(projectPath(p)).data))
+          || (exists(projectPath(p)) && member(p) && manager(p) && uid != request.auth.uid
+            && getAfter(projectPath(p)).data.membershipTarget == uid && getAfter(projectPath(p)).data.updatedAt == request.time
+            && ((request.resource.data.active && registeredStaff(uid,request.resource.data) && uid in getAfter(projectPath(p)).data.memberUids && getAfter(projectPath(p)).data.membershipAction == 'ADD')
+              || (!request.resource.data.active && resource.data.role in ['SITE_ENGINEER','SITE_SUPERVISOR'] && request.resource.data.role == resource.data.role && request.resource.data.fullName == resource.data.fullName && !(uid in getAfter(projectPath(p)).data.memberUids) && getAfter(projectPath(p)).data.membershipAction == 'REMOVE'))));
+        allow delete: if false;
+      }
+      match /activity/{event} {
+        allow read: if member(p);
+        allow create: if globalManager() && request.resource.data.keys().hasOnly(['type','actorUid','subjectUid','note','updatedAt'])
+          && request.resource.data.actorUid == request.auth.uid && text(request.resource.data.note,5,1000) && request.resource.data.updatedAt == request.time
+          && getAfter(projectPath(p)).data.lastMutation == event && getAfter(projectPath(p)).data.updatedAt == request.time
+          && ((!exists(projectPath(p)) && getAfter(projectPath(p)).data.createdBy == request.auth.uid) || (member(p) && manager(p)));
+        allow update,delete: if false;
+      }
+    }
+
+    match /defects/{id} {
+      // The not-found branch preserves existing QR/detail lookup behavior.
+      allow get: if signed() && (
+        !exists(/databases/$(database)/documents/defects/$(id))
+        || (
+          member(resource.data.projectId)
+          && (!resource.data.isDeleted
+              || resource.data.ownerUserId == request.auth.uid)
+        )
+      );
+
+      // Queries must be scoped by projectId and isDeleted == false.
+      allow list: if member(resource.data.projectId)
+        && !resource.data.isDeleted;
+
+      allow create: if signed()
+        && request.resource.data.status == 'PENDING'
+        && !request.resource.data.isDeleted
+        && request.resource.data.ownerUserId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.assignedTo == ''
+        && request.resource.data.assignedToName == ''
+        && request.resource.data.deadline == 0
+        && request.resource.data.managerNote == ''
+        && request.resource.data.repairImagePath == ''
+        && request.resource.data.get('assignedAt',0) == 0 && request.resource.data.get('repairSubmittedAt',0) == 0 && request.resource.data.get('repairSubmittedBy','') == ''
+        && request.resource.data.get('repairDescription','') == '' && request.resource.data.get('verifiedAt',0) == 0 && request.resource.data.get('verifiedBy','') == '' && request.resource.data.get('lastInspectionNote','') == ''
+        && request.resource.data.get('repairEvidencePaths',[]) == []
+        && id.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+        && member(request.resource.data.projectId)
+        && valid(request.resource.data, id)
+        && beforePath(request.resource.data)
+        && get(projectPath(request.resource.data.projectId)).data.status == 'ACTIVE'
+        && historyWritten(id, '', request.resource.data);
+
+      // Bind maps/diff once and dispatch a single workflow branch.
+      function ownerEdit(d, old, changed) {
+        return old.ownerUserId == request.auth.uid && old.status == 'PENDING' && d.status == 'PENDING'
+          && changed.hasOnly(['title','description','category','priority','building','floor','room','latitude','longitude','imagePath','updatedAt','isDeleted','lastMutation'])
+          && validOwnerUpdate(d,old);
+      }
+      function assignment(d, old, changed) {
+        return old.status in ['PENDING','ASSIGNED','IN_PROGRESS','READY_FOR_INSPECTION']
+          && changed.hasOnly(['status','assignedTo','assignedToName','deadline','managerNote','updatedAt','lastMutation','priority','assignedAt','repairImagePath','repairDescription','repairSubmittedBy','repairSubmittedAt'])
+          && d.deadline > request.time.toMillis() && text(d.managerNote,5,1000)
+          && d.priority in ['LOW','MEDIUM','HIGH','CRITICAL'] && d.assignedAt == request.time
+          && d.repairImagePath == '' && d.repairDescription == '' && d.repairSubmittedBy == '' && d.repairSubmittedAt == 0
+          && manager(old.projectId) && validAssignee(old.projectId,d.assignedTo,d.assignedToName);
+      }
+      function inspection(d, old, changed) {
+        return request.auth.token.get('role','SITE_ENGINEER') == 'SITE_SUPERVISOR'
+          && old.status == 'READY_FOR_INSPECTION' && d.status in ['RESOLVED','IN_PROGRESS']
+          && old.get('repairSubmittedBy','') != '' && request.auth.uid != old.repairSubmittedBy
+          && old.repairImagePath != ''
+          && changed.hasOnly(['status','updatedAt','lastMutation','verifiedBy','verifiedAt','lastInspectionNote'])
+          && text(d.lastInspectionNote,5,1000)
+          && (d.status == 'RESOLVED'
+            ? d.verifiedBy == request.auth.uid && d.verifiedAt == request.time
+            : d.verifiedBy == '' && d.verifiedAt == 0)
+          && supervisor(old.projectId);
+      }
+      function submission(d, old, changed) {
+        return old.status == 'IN_PROGRESS' && repairer(old)
+          && changed.hasOnly(['status','repairImagePath','updatedAt','lastMutation','repairDescription','repairSubmittedBy','repairSubmittedAt','repairEvidencePaths'])
+          && text(d.repairDescription,5,1000) && d.repairSubmittedBy == request.auth.uid && d.repairSubmittedAt == request.time
+          && d.repairEvidencePaths == old.get('repairEvidencePaths',[]).concat([d.repairImagePath])
+          && afterPath(d);
+      }
+      function sameStatus(d, old, changed) {
+        return old.status == 'IN_PROGRESS' && repairer(old) && changed.hasOnly(['updatedAt','lastMutation'])
+          ? true
+          : old.status in ['ASSIGNED','IN_PROGRESS','READY_FOR_INSPECTION']
+            && changed.hasOnly(['deadline','managerNote','updatedAt','lastMutation'])
+            && request.auth.token.get('role','SITE_ENGINEER') == 'HEAD_OFFICE_MANAGER'
+            && d.deadline > request.time.toMillis() && text(d.managerNote,5,1000) && manager(old.projectId);
+      }
+      function workflowUpdate(d, old, changed) {
+        return d.status == 'ASSIGNED' && changed.hasAny(['assignedTo','assignedToName','assignedAt','priority','repairImagePath','repairDescription','repairSubmittedBy','repairSubmittedAt','status'])
+          ? request.auth.token.get('role','SITE_ENGINEER') == 'HEAD_OFFICE_MANAGER' && assignment(d,old,changed)
+          : d.status == old.status ? sameStatus(d,old,changed)
+          : d.status == 'REJECTED' ? request.auth.token.get('role','SITE_ENGINEER') == 'HEAD_OFFICE_MANAGER'
+            && old.status in ['PENDING','ASSIGNED'] && changed.hasOnly(['status','updatedAt','lastMutation']) && manager(old.projectId)
+          : old.status == 'READY_FOR_INSPECTION' ? inspection(d,old,changed)
+          : d.status == 'READY_FOR_INSPECTION' ? submission(d,old,changed)
+          : old.status == 'ASSIGNED' && d.status == 'IN_PROGRESS' && repairer(old)
+            && changed.hasOnly(['status','updatedAt','lastMutation']);
+      }
+      function defectUpdate(d, old) {
+        let changed = d.diff(old).affectedKeys();
+        return d.projectId == old.projectId && d.ownerUserId == old.ownerUserId
+          && d.updatedAt == request.time && text(d.lastMutation,1,250) && d.lastMutation != old.lastMutation
+          && (old.status == 'PENDING' && d.status == 'PENDING'
+            ? ownerEdit(d,old,changed) && member(old.projectId)
+            : !old.isDeleted && workflowUpdate(d,old,changed) && member(old.projectId)
+              && historyWritten(id,old.status,d));
+      }
+      allow update: if signed() && resource != null && defectUpdate(request.resource.data,resource.data);
+
+      allow delete: if false;
+
+      match /history/{event} {
+        function defectPath() {
+          return /databases/$(database)/documents/defects/$(id);
+        }
+
+        // Only active members can see non-deleted report history.
+        allow read: if signed()
+          && exists(defectPath())
+          && member(get(defectPath()).data.projectId)
+          && !get(defectPath()).data.isDeleted;
+
+        // A history document must correspond to a defect changed within
+        // the same transaction or batch (including first-time creation).
+        allow create: if signed()
+          && request.resource.data.keys().size() == 6
+          && request.resource.data.keys().hasOnly([
+            'previousStatus', 'newStatus', 'updatedBy',
+            'updatedByName', 'updatedAt', 'comment'
+          ])
+          && request.resource.data.updatedBy == request.auth.uid
+          && text(request.resource.data.updatedByName, 0, 80)
+          && request.resource.data.updatedAt == request.time
+          && text(request.resource.data.comment, 5, 1000)
+          && linkedHistory(request.resource.data,event);
+
+        function existingHistory(h, event, d, old) {
+          return old.lastMutation != event && h.previousStatus == old.status
+            && (h.newStatus != old.status
+              ? true
+              : old.status == 'IN_PROGRESS' && repairer(old)
+                ? true
+                : old.status in ['ASSIGNED','IN_PROGRESS','READY_FOR_INSPECTION']
+                  && (d.assignedTo != old.assignedTo || d.deadline != old.deadline || d.managerNote != old.managerNote)
+                  && manager(old.projectId));
+        }
+        function linkedHistory(h, event) {
+          let d = getAfter(defectPath()).data;
+          return d.lastMutation == event && d.updatedAt == request.time && d.status == h.newStatus
+            && (exists(defectPath())
+              ? existingHistory(h,event,d,get(defectPath()).data)
+              : h.previousStatus == '' && d.status == 'PENDING' && d.ownerUserId == request.auth.uid)
+            && member(d.projectId);
+        }
+
+        allow update, delete: if false;
+      }
+      match /evidence/{fileName} {
+        allow read: if member(get(/databases/$(database)/documents/defects/$(id)).data.projectId) && !get(/databases/$(database)/documents/defects/$(id)).data.isDeleted;
+        allow create: if signed() && request.resource.data.keys().hasOnly(['uploaderUid','imagePath','description','createdAt','operationId'])
+          && request.resource.data.uploaderUid == request.auth.uid && request.resource.data.createdAt == request.time && text(request.resource.data.description,5,1000)
+          && getAfter(/databases/$(database)/documents/defects/$(id)).data.status == 'READY_FOR_INSPECTION'
+          && getAfter(/databases/$(database)/documents/defects/$(id)).data.lastMutation == request.resource.data.operationId
+          && getAfter(/databases/$(database)/documents/defects/$(id)).data.repairImagePath == request.resource.data.imagePath
+          && getAfter(/databases/$(database)/documents/defects/$(id)).data.repairSubmittedBy == request.auth.uid
+          && getAfter(/databases/$(database)/documents/defects/$(id)).data.updatedAt == request.time && fileName == 'after_' + request.resource.data.operationId + '.jpg';
+        allow update,delete: if false;
+      }
+    }
+  }
+}

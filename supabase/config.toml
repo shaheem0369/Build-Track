@@ -1,0 +1,4 @@
+# Firebase JWTs are verified inside this function using Google's keys and Firestore rules.
+# REVIEW ONLY: deployment requires the user's approval.
+[functions.buildtrack-evidence]
+verify_jwt = false

@@ -1,0 +1,1 @@
+{"indexes":[{"collectionGroup":"defects","queryScope":"COLLECTION","fields":[{"fieldPath":"projectId","order":"ASCENDING"},{"fieldPath":"isDeleted","order":"ASCENDING"}]}],"fieldOverrides":[]}

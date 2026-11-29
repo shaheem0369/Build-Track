@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.BuildTrack" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#087F8C</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_buildtrack</item>
+        <item name="postSplashScreenTheme">@style/Theme.BuildTrack.Main</item>
+    </style>
+    <style name="Theme.BuildTrack.Main" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#087F8C</item>
+    </style>
+    <style name="Theme.FixMyTown" parent="Theme.BuildTrack" />
+</resources>

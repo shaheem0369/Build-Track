@@ -1,0 +1,51 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Teal rounded background / shield -->
+    <path
+        android:fillColor="#087F8C"
+        android:pathData="M54,6 C27.5,6 6,27.5 6,54 C6,80.5 27.5,102 54,102 C80.5,102 102,80.5 102,54 C102,27.5 80.5,6 54,6 Z" />
+    
+    <!-- Building 1 (Left Tower) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M26,42 L42,42 L42,82 L26,82 Z" />
+    <!-- Building 1 Windows -->
+    <path
+        android:fillColor="#075E68"
+        android:pathData="M30,48 L34,48 L34,54 L30,54 Z M30,58 L34,58 L34,64 L30,64 Z M30,68 L34,68 L34,74 L30,74 Z M36,48 L38,48 L38,54 L36,54 Z M36,58 L38,58 L38,64 L36,64 Z M36,68 L38,68 L38,74 L36,74 Z" />
+
+    <!-- Building 2 (Main Center Tower) -->
+    <path
+        android:fillColor="#E4E7EC"
+        android:pathData="M42,28 L66,28 L66,82 L42,82 Z" />
+    <!-- Building 2 Windows -->
+    <path
+        android:fillColor="#087F8C"
+        android:pathData="M48,36 L54,36 L54,42 L48,42 Z M56,36 L60,36 L60,42 L56,42 Z M48,46 L54,46 L54,52 L48,52 Z M56,46 L60,46 L60,52 L56,52 Z M48,56 L54,56 L54,62 L48,62 Z M56,56 L60,56 L60,62 L56,62 Z M48,66 L54,66 L54,72 L48,72 Z M56,66 L60,66 L60,72 L56,72 Z" />
+
+    <!-- Building 3 (Right Wing) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M66,48 L82,48 L82,82 L66,82 Z" />
+    <!-- Building 3 Windows -->
+    <path
+        android:fillColor="#075E68"
+        android:pathData="M70,54 L74,54 L74,60 L70,60 Z M76,54 L78,54 L78,60 L76,60 Z M70,64 L74,64 L74,70 L70,70 Z M76,64 L78,64 L78,70 L76,70 Z" />
+
+    <!-- Construction Crane (Orange) -->
+    <path
+        android:fillColor="#F97316"
+        android:pathData="M64,28 L67,28 L67,16 L88,16 L88,19 L70,19 L70,28 Z" />
+    <path
+        android:strokeColor="#F97316"
+        android:strokeWidth="1.5"
+        android:pathData="M84,19 L84,32 M82,32 L86,32 M84,32 L84,35" />
+
+    <!-- Base Ground Line -->
+    <path
+        android:fillColor="#F97316"
+        android:pathData="M22,82 L86,82 L86,86 L22,86 Z" />
+</vector>

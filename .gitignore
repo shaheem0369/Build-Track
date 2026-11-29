@@ -1,0 +1,32 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+**/google-services.json
+*.jks
+*.keystore
+*service-account*.json
+node_modules/
+.firebase/
+dist/
+*.log
+
+# Local IDE, environment and cloud tooling state
+.idea/
+.env
+.env.*
+!.env.example
+supabase/.temp/
+tools/admin/project.json
+tools/admin/members.json
+
+# Generated archives, install packages and local smoke-test output
+*.zip
+*.apk
+*.aab
+weather-live-smoke.json
+
+# Private keys and signing credentials
+*.pem
+*.p12
+*.pfx

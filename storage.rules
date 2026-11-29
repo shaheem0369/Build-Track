@@ -1,0 +1,19 @@
+rules_version = '2';
+service firebase.storage {
+ match /b/{bucket}/o {
+  match /projects/{projectId}/defects/{defectId}/{uid}/{fileName} {
+   function member() { return request.auth != null && request.auth.uid in firestore.get(/databases/(default)/documents/projects/$(projectId)).data.memberUids; }
+   function existsDefect() { return firestore.exists(/databases/(default)/documents/defects/$(defectId)); }
+   function defect() { return firestore.get(/databases/(default)/documents/defects/$(defectId)).data; }
+   function supervisor() { return request.auth != null && request.auth.token.get('role','SITE_ENGINEER') == 'SITE_SUPERVISOR' && firestore.exists(/databases/(default)/documents/projects/$(projectId)/members/$(request.auth.uid)) && firestore.get(/databases/(default)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.active == true && firestore.get(/databases/(default)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role == 'SITE_SUPERVISOR'; }
+   function before() { return fileName.matches('before_[a-zA-Z0-9_-]+[.]jpg') && (!existsDefect() || defect().ownerUserId == uid && defect().status == 'PENDING' && !defect().isDeleted && defect().projectId == projectId); }
+   function after() { return fileName.matches('after_[a-zA-Z0-9_-]+[.]jpg') && existsDefect() && defect().projectId == projectId && !defect().isDeleted && defect().status == 'IN_PROGRESS' && defect().assignedTo == uid; }
+   allow create, update: if member() && request.auth.uid == uid && (before() || after()) && request.resource.size > 0 && request.resource.size <= 15000000 && request.resource.contentType == 'image/jpeg';
+   allow read: if member() && existsDefect() && defect().projectId == projectId && !defect().isDeleted
+    && (defect().imagePath == 'projects/' + projectId + '/defects/' + defectId + '/' + uid + '/' + fileName || defect().repairImagePath == 'projects/' + projectId + '/defects/' + defectId + '/' + uid + '/' + fileName
+      || ('projects/' + projectId + '/defects/' + defectId + '/' + uid + '/' + fileName) in defect().get('repairEvidencePaths',[]));
+   allow delete: if false; // Retention cleanup is performed by a trusted administrator, never by client role flags.
+  }
+ }
+}
+
