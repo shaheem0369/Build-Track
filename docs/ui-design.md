@@ -4,7 +4,7 @@
 **Platform:** Android (Kotlin, Jetpack Compose, Material Design 3)  
 **Audience:** Site Engineers, Head Office Managers, Site Supervisors  
 **Tagline:** *Building Better Through Quality*  
-**Reference:** The 13-screen BuildTrack UI mockup created in this conversation. This document describes its intended screens and extends it with the supervisor and workflow screens required for a working application.
+This specification describes the intended screen structure, visual language, accessibility, and acceptance journeys for BuildTrack.
 
 ---
 
@@ -282,11 +282,3 @@ Use Compose navigation with typed/stable route arguments, ViewModels with StateF
 4. **Supervisor verification:** Supervisor Login → Ready for Inspection → Compare before/after images → Verify or Request Rework → Updated timeline/status visible to permitted users.
 5. **QR access:** Open defect details → Show QR → Another authorized session scans → Opens matching defect; unauthorized scans show access denied.
 6. **CRUD demonstration:** Create, read, edit and delete allowed locally, with remote sync and status/permission protections.
-
----
-
-## 9. Instructions for Codex / Antigravity
-
-> Use this document as the BuildTrack UI contract. Inspect the **existing FixMyTown Kotlin project first**. Reuse working Jetpack Compose layouts, navigation, Room, Firebase, CameraX, GPS, Maps, Retrofit, WorkManager and QR code implementations. Change branding and domain language from community issues to construction defects. Build the screen-by-screen UI above, connect every interaction to actual repository/business logic, enforce roles on the backend, and keep offline reporting functional. Do not replace real data with mocks or leave inert controls. Match the supplied visual reference where compatible with accessibility and correct behavior. Run all available builds/tests and document any Firebase/API-key/device validation still required.
-
-**Definition of done:** Screens look consistent, navigation works, report CRUD is real, photos and site/location details are retained, local offline save works, online sync updates truthfully, management assignment and supervisor verification honor secure permissions, and the app is demonstrable for the NIBM coursework.

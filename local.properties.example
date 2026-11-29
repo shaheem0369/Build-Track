@@ -1,2 +1,3 @@
 sdk.dir=C:/Users/YOUR_NAME/AppData/Local/Android/Sdk
 MAPS_API_KEY=YOUR_RESTRICTED_ANDROID_MAPS_KEY
+EVIDENCE_FUNCTION_URL=https://your-project-ref.supabase.co/functions/v1/buildtrack-evidence
